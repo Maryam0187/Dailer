@@ -156,6 +156,9 @@ export default function CallLogsClient({ initialScope = "all", userRole = "agent
   const [lineFilter, setLineFilter] = useState("all");
   /** `both` | `twilio` | `zoom` — voice provider. */
   const [providerFilter, setProviderFilter] = useState("both");
+  /** Admin-only: `all` | `in-progress`. */
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [inProgressCount, setInProgressCount] = useState(0);
   /** Admin-only phone search (applied `q` is 10 national digits). */
   const [searchInput, setSearchInput] = useState("");
   const [q, setQ] = useState("");
@@ -179,6 +182,7 @@ export default function CallLogsClient({ initialScope = "all", userRole = "agent
       audience: audienceOverride,
       line: lineOverride,
       provider: providerOverride,
+      status: statusOverride,
       numberQuery: numberQueryOverride,
     } = {}) => {
     const resolvedPage = targetPage ?? page;
@@ -188,6 +192,7 @@ export default function CallLogsClient({ initialScope = "all", userRole = "agent
     const resolvedAudience = audienceOverride ?? logAudience;
     const resolvedLine = lineOverride ?? lineFilter;
     const resolvedProvider = providerOverride ?? providerFilter;
+    const resolvedStatus = statusOverride ?? statusFilter;
     const resolvedQ = numberQueryOverride !== undefined ? numberQueryOverride : q;
     if (silent) {
       setRefreshing(true);
@@ -200,8 +205,8 @@ export default function CallLogsClient({ initialScope = "all", userRole = "agent
         page: String(resolvedPage),
         pageSize: "20",
       });
-      // Date range is skipped while a number search is active.
-      if (!resolvedQ && resolvedFromDate && resolvedToDate) {
+      // Date range is skipped while a number search or in-progress filter is active.
+      if (!resolvedQ && resolvedStatus !== "in-progress" && resolvedFromDate && resolvedToDate) {
         qs.set("fromDate", resolvedFromDate);
         qs.set("toDate", resolvedToDate);
       }
@@ -223,6 +228,9 @@ export default function CallLogsClient({ initialScope = "all", userRole = "agent
       if (isAdmin && resolvedQ) {
         qs.set("q", resolvedQ);
       }
+      if (isAdmin && resolvedStatus === "in-progress") {
+        qs.set("status", "in-progress");
+      }
       qs.set("country", country);
       const res = await fetch(`/api/calls?${qs.toString()}`, {
         method: "GET",
@@ -232,6 +240,7 @@ export default function CallLogsClient({ initialScope = "all", userRole = "agent
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error || "Failed to fetch call logs");
       setCalls(json.calls || []);
+      setInProgressCount(Number.isFinite(Number(json.inProgressCount)) ? Number(json.inProgressCount) : 0);
       if (json.pagination) {
         setPagination(json.pagination);
         setPage(json.pagination.page || resolvedPage);
@@ -239,7 +248,10 @@ export default function CallLogsClient({ initialScope = "all", userRole = "agent
     } catch (e) {
       if (e.name === "AbortError") return;
       setError(e.message || "Failed to fetch call logs");
-      if (!silent) setCalls([]);
+      if (!silent) {
+        setCalls([]);
+        setInProgressCount(0);
+      }
     } finally {
       if (silent) {
         setRefreshing(false);
@@ -248,7 +260,7 @@ export default function CallLogsClient({ initialScope = "all", userRole = "agent
       }
     }
   },
-    [page, appliedFrom, appliedTo, listScope, logAudience, lineFilter, providerFilter, q, isAdmin, country],
+    [page, appliedFrom, appliedTo, listScope, logAudience, lineFilter, providerFilter, statusFilter, q, isAdmin, country],
   );
 
   function shouldRedialWithZoom(call) {
@@ -530,15 +542,27 @@ export default function CallLogsClient({ initialScope = "all", userRole = "agent
       <div className="border-b-2 border-sky-200/70 bg-gradient-to-r from-sky-50/90 to-white px-4 py-3.5 dark:border-sky-800/60 dark:from-sky-950/40 dark:to-zinc-900">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold text-sky-950 dark:text-sky-100">
-              {listScope === "conference"
-                ? "Conference call logs"
-                : listScope === "recording"
-                  ? "Calls with recording"
-                  : country === "canada"
-                    ? "Canada call logs"
-                    : "Call logs"}
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-lg font-semibold text-sky-950 dark:text-sky-100">
+                {listScope === "conference"
+                  ? "Conference call logs"
+                  : listScope === "recording"
+                    ? "Calls with recording"
+                    : country === "canada"
+                      ? "Canada call logs"
+                      : "Call logs"}
+              </h2>
+              <span
+                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                  inProgressCount > 0
+                    ? "bg-amber-100 text-amber-950 dark:bg-amber-950/50 dark:text-amber-100"
+                    : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
+                }`}
+                title="Calls currently in progress"
+              >
+                {inProgressCount} in progress
+              </span>
+            </div>
             <p className="text-sm text-sky-800/80 dark:text-sky-300/90">
               {logAudience === "all"
                 ? listScope === "conference"
@@ -647,6 +671,21 @@ export default function CallLogsClient({ initialScope = "all", userRole = "agent
               <option value="twilio">Dialer</option>
               <option value="zoom">Zoom</option>
             </FilterSelect>
+            {isAdmin ? (
+              <FilterSelect
+                id="calls-status-filter"
+                label="Status"
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="w-[11.5rem]"
+              >
+                <option value="all">All statuses</option>
+                <option value="in-progress">In progress</option>
+              </FilterSelect>
+            ) : null}
           </div>
           {isAdmin ? (
             <form
@@ -696,6 +735,11 @@ export default function CallLogsClient({ initialScope = "all", userRole = "agent
               {q ? (
                 <p className="w-full text-xs text-zinc-500 dark:text-zinc-400">
                   Showing matches for {formatLandline(q)} (date range ignored while searching).
+                </p>
+              ) : null}
+              {statusFilter === "in-progress" && !q ? (
+                <p className="w-full text-xs text-zinc-500 dark:text-zinc-400">
+                  Showing in-progress calls (date range ignored).
                 </p>
               ) : null}
             </form>
@@ -786,6 +830,8 @@ export default function CallLogsClient({ initialScope = "all", userRole = "agent
           <p className="text-base text-zinc-600 dark:text-zinc-300">
             {q
               ? "No calls matching that number."
+              : statusFilter === "in-progress"
+                ? "No in-progress calls."
               : listScope === "recording"
                 ? "No calls with a recording in this range."
                 : listScope === "conference"
@@ -987,8 +1033,7 @@ export default function CallLogsClient({ initialScope = "all", userRole = "agent
                           >
                             {endingCallId === c.id ? "Ending..." : "End"}
                           </button>
-                        ) : null}
-                        {(() => {
+                        ) : (() => {
                           const useZoom = shouldRedialWithZoom(c);
                           if (!useZoom && !canUseTwilioDialer && !canUseZoomPhone) return null;
 

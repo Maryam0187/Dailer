@@ -59,6 +59,67 @@ function andWhere(base, extra) {
   return { [Op.and]: [base, extra] };
 }
 
+/**
+ * Shared call-log list filters. Date range is optional so live in-progress
+ * counts/filters can include calls that started outside the selected window.
+ */
+async function buildCallLogListWhere({
+  viewAll,
+  conferenceOnly,
+  authedUserId,
+  dateOpts,
+  useDateRange,
+  fromDate,
+  toDate,
+  hasRecording,
+  callKindFilter,
+  dialerIndexFilter,
+  voiceProviderFilter,
+  numberSearchWhere,
+  country,
+}) {
+  let where;
+  if (viewAll) {
+    if (conferenceOnly) {
+      const conferenceIdList = await conferenceCallIds(dateOpts);
+      if (conferenceIdList.length === 0) return { empty: true, where: null };
+      where = { id: { [Op.in]: conferenceIdList } };
+    } else {
+      where = {};
+    }
+  } else if (conferenceOnly) {
+    const conferenceIdList = await conferenceCallIds(dateOpts);
+    const invitedCallIds = await invitedConferenceCallIds(authedUserId, dateOpts);
+    if (conferenceIdList.length === 0 && invitedCallIds.length === 0) {
+      return { empty: true, where: null };
+    }
+    where = {
+      [Op.or]: [
+        ...(conferenceIdList.length > 0
+          ? [{ [Op.and]: [{ userId: authedUserId }, { id: { [Op.in]: conferenceIdList } }] }]
+          : []),
+        ...(invitedCallIds.length > 0 ? [{ id: { [Op.in]: invitedCallIds } }] : []),
+      ],
+    };
+  } else {
+    where = { userId: authedUserId };
+  }
+  if (useDateRange) {
+    Object.assign(where, dateRangeWhere(fromDate, toDate));
+  }
+  if (hasRecording) {
+    where.recordingSid = { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: "" }] };
+  }
+
+  where = applyCallKindToWhere(where, callKindFilter);
+  where = applyDialerIndexToWhere(where, dialerIndexFilter);
+  where = applyVoiceProviderToWhere(where, voiceProviderFilter);
+  where = andWhere(where, numberSearchWhere);
+  where = excludeSalesBotFromWhere(where);
+  where = andWhere(where, { country });
+  return { empty: false, where };
+}
+
 export async function GET(req) {
   const authedUser = await getAuthedUser();
   if (!authedUser) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -93,6 +154,17 @@ export async function GET(req) {
     }
     numberSearchWhere = built;
   }
+  /** Admin-only: `status=in-progress` lists live calls only. */
+  const statusRaw = String(searchParams.get("status") || "").trim().toLowerCase();
+  let statusFilter = null;
+  if (statusRaw) {
+    if (authedUser.role !== "admin") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    if (statusRaw === "in-progress") {
+      statusFilter = "in-progress";
+    }
+  }
 
   if ((fromDate && !toDate) || (!fromDate && toDate)) {
     return NextResponse.json({ error: "fromDate and toDate must both be provided" }, { status: 400 });
@@ -101,83 +173,68 @@ export async function GET(req) {
     return NextResponse.json({ error: "fromDate must be before or equal to toDate" }, { status: 400 });
   }
 
-  // Number search skips the date window (same idea as leads list search).
-  const useDateRange = Boolean(fromDate && toDate && !numberSearchWhere);
-  const dateOpts = useDateRange ? { fromDate, toDate } : {};
-
-  // Home page lists only the signed-in user's own calls unless admin passes view=all.
-  // For conference scope, also include calls where this user was invited as an agent.
-  let where;
-  if (viewAll) {
-    if (conferenceOnly) {
-      const conferenceIdList = await conferenceCallIds(dateOpts);
-
-      if (conferenceIdList.length === 0) {
-        return NextResponse.json({
-          calls: [],
-          pagination: {
-            page,
-            pageSize,
-            total: 0,
-            totalPages: 1,
-            hasNext: false,
-            hasPrev: page > 1,
-          },
-        });
-      }
-
-      where = { id: { [Op.in]: conferenceIdList } };
-    } else {
-      where = {};
-    }
-  } else if (conferenceOnly) {
-    const conferenceIdList = await conferenceCallIds(dateOpts);
-    const invitedCallIds = await invitedConferenceCallIds(authedUser.id, dateOpts);
-
-    if (conferenceIdList.length === 0 && invitedCallIds.length === 0) {
-      return NextResponse.json({
-        calls: [],
-        pagination: {
-          page,
-          pageSize,
-          total: 0,
-          totalPages: 1,
-          hasNext: false,
-          hasPrev: page > 1,
-        },
-      });
-    }
-
-    where = {
-      [Op.or]: [
-        ...(conferenceIdList.length > 0
-          ? [{ [Op.and]: [{ userId: authedUser.id }, { id: { [Op.in]: conferenceIdList } }] }]
-          : []),
-        ...(invitedCallIds.length > 0 ? [{ id: { [Op.in]: invitedCallIds } }] : []),
-      ],
-    };
-  } else {
-    where = { userId: authedUser.id };
-  }
-  if (useDateRange) {
-    Object.assign(where, dateRangeWhere(fromDate, toDate));
-  }
-  if (hasRecording) {
-    where.recordingSid = { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: "" }] };
-  }
-
-  where = applyCallKindToWhere(where, callKindFilter);
-  where = applyDialerIndexToWhere(where, dialerIndexFilter);
-  where = applyVoiceProviderToWhere(where, voiceProviderFilter);
-  where = andWhere(where, numberSearchWhere);
-  // Sales Bot dials belong only on /sales-bot, not the main dialer call log.
-  where = excludeSalesBotFromWhere(where);
-
   const countryCheck = resolveUserCountry(authedUser, searchParams.get("country"));
   if (countryCheck.error) {
     return NextResponse.json({ error: countryCheck.error }, { status: 403 });
   }
-  where = andWhere(where, { country: countryCheck.country });
+
+  const listingInProgress = statusFilter === "in-progress";
+  // Number search and the admin in-progress filter skip the date window.
+  const useDateRange = Boolean(fromDate && toDate && !numberSearchWhere && !listingInProgress);
+  const dateOpts = useDateRange ? { fromDate, toDate } : {};
+  const sharedWhereOpts = {
+    viewAll,
+    conferenceOnly,
+    authedUserId: authedUser.id,
+    hasRecording,
+    callKindFilter,
+    dialerIndexFilter,
+    voiceProviderFilter,
+    numberSearchWhere,
+    country: countryCheck.country,
+  };
+
+  // Live in-progress count ignores the selected date range so stuck/live calls stay visible.
+  const liveBuilt = await buildCallLogListWhere({
+    ...sharedWhereOpts,
+    dateOpts: {},
+    useDateRange: false,
+    fromDate: null,
+    toDate: null,
+  });
+  const inProgressCount = liveBuilt.empty
+    ? 0
+    : await db.CallLog.count({
+        where: andWhere(liveBuilt.where, { status: "in-progress" }),
+      });
+
+  const listBuilt = await buildCallLogListWhere({
+    ...sharedWhereOpts,
+    dateOpts,
+    useDateRange,
+    fromDate,
+    toDate,
+  });
+
+  if (listBuilt.empty) {
+    return NextResponse.json({
+      calls: [],
+      inProgressCount,
+      pagination: {
+        page,
+        pageSize,
+        total: 0,
+        totalPages: 1,
+        hasNext: false,
+        hasPrev: page > 1,
+      },
+    });
+  }
+
+  let where = listBuilt.where;
+  if (listingInProgress) {
+    where = andWhere(where, { status: "in-progress" });
+  }
 
   const { rows, count } = await db.CallLog.findAndCountAll({
     where,
@@ -298,6 +355,7 @@ export async function GET(req) {
         ...(conferenceOnly ? { invitedToNames } : {}),
       };
     }),
+    inProgressCount,
     pagination: {
       page,
       pageSize,
