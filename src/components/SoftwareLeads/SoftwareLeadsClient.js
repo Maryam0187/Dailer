@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { REPORT_EASTERN_TODAY_NOTICE, getReportPresetRange } from "@/lib/attendanceTime";
 import IconTooltipButton, { EditIcon, ExpandIcon, ViewIcon } from "@/components/Leads/IconTooltipButton";
 import SoftwareLeadDetailClient from "@/components/SoftwareLeads/SoftwareLeadDetailClient";
+import EtTimeWithTooltip from "@/components/EtTimeWithTooltip";
 
 const inputClass =
   "w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
@@ -55,7 +56,8 @@ function formFromLead(lead) {
   };
 }
 
-export default function SoftwareLeadsClient() {
+export default function SoftwareLeadsClient({ userRole = "agent" }) {
+  const isAdmin = userRole === "admin";
   const initialRange = getReportPresetRange("today");
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -405,20 +407,23 @@ export default function SoftwareLeadsClient() {
               <th className="px-3 py-2.5">Phone</th>
               <th className="px-3 py-2.5">Company</th>
               <th className="px-3 py-2.5">Appointment</th>
+              {isAdmin ? <th className="px-3 py-2.5">Agent</th> : null}
+              <th className="px-3 py-2.5">Created</th>
+              <th className="px-3 py-2.5">Updated</th>
               <th className="px-3 py-2.5 text-right"> </th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={5} className="px-3 py-8 text-center text-zinc-500">
+                <td colSpan={isAdmin ? 8 : 7} className="px-3 py-8 text-center text-zinc-500">
                   Loading software leads…
                 </td>
               </tr>
             ) : null}
             {!loading && leads.length === 0 ? (
               <tr>
-                <td colSpan={5} className="px-3 py-8 text-center text-zinc-500">
+                <td colSpan={isAdmin ? 8 : 7} className="px-3 py-8 text-center text-zinc-500">
                   No software leads yet.
                 </td>
               </tr>
@@ -448,6 +453,17 @@ export default function SoftwareLeadsClient() {
                 <td className="px-3 py-3 text-zinc-700 dark:text-zinc-300">
                   {lead.leadAppointmentAt ? toDatetimeLocal(lead.leadAppointmentAt).replace("T", " ") : "—"}
                 </td>
+                {isAdmin ? (
+                  <td className="px-3 py-3 font-medium text-zinc-800 dark:text-zinc-200">
+                    {lead.createdByUsername || "—"}
+                  </td>
+                ) : null}
+                <td className="whitespace-nowrap px-3 py-3 text-zinc-700 dark:text-zinc-300">
+                  <EtTimeWithTooltip value={lead.createdAt} short />
+                </td>
+                <td className="whitespace-nowrap px-3 py-3 text-zinc-700 dark:text-zinc-300">
+                  <EtTimeWithTooltip value={lead.updatedAt} short />
+                </td>
                 <td className="px-3 py-3 text-right">
                   <div className="flex justify-end gap-1">
                     <IconTooltipButton title="Edit" onClick={() => startEdit(lead)}>
@@ -474,6 +490,7 @@ export default function SoftwareLeadsClient() {
       {selectedLeadId ? (
         <SoftwareLeadDetailClient
           leadId={selectedLeadId}
+          userRole={userRole}
           variant="sidebar"
           onClose={() => setSelectedLeadId(null)}
           onEdit={(lead) => {

@@ -100,6 +100,7 @@ db.User = userModelFactory(sequelize, Sequelize.DataTypes);
 db.CallLog = callLogModelFactory(sequelize, Sequelize.DataTypes);
 db.Lead = leadModelFactory(sequelize, Sequelize.DataTypes);
 db.SoftwareLead = softwareLeadModelFactory(sequelize, Sequelize.DataTypes);
+db.SoftwareLeadUpdate = require("./SoftwareLeadUpdate")(sequelize, Sequelize.DataTypes);
 db.LeadUpdate = leadUpdateModelFactory(sequelize, Sequelize.DataTypes);
 db.InviteDialLeg = inviteDialLegModelFactory(sequelize, Sequelize.DataTypes);
 db.BillingSetting = billingSettingModelFactory(sequelize, Sequelize.DataTypes);

@@ -20,7 +20,7 @@ export default async function SoftwareLeadsPage() {
           Software telemarketing leads. Appointments, files, and profile stay on the same screens as the TV campaign.
         </p>
       </div>
-      <SoftwareLeadsClient />
+      <SoftwareLeadsClient userRole={authedUser.role} />
     </>
   );
 }

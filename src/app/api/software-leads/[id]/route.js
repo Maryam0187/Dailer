@@ -3,6 +3,12 @@ import db from "@/server/db";
 import { getAuthedUser } from "@/server/auth/getAuthedUser";
 import { canUseSoftwareLeads, softwareLeadListWhere } from "@/server/softwareLeads/access";
 import { serializeSoftwareLead, softwareLeadIncludes } from "@/server/softwareLeads/serialize";
+import {
+  buildSoftwareLeadAppointmentActivityBody,
+  buildSoftwareLeadEditActivityBody,
+  buildSoftwareLeadNotesActivityBody,
+  createSoftwareLeadUpdate,
+} from "@/server/softwareLeads/softwareLeadUpdates";
 
 function trimField(value, max) {
   if (value == null) return null;
@@ -82,7 +88,25 @@ export async function PATCH(req, { params }) {
     updates.leadAppointmentNote = trimField(body.leadAppointmentNote, 65535);
   }
 
+  const activity = [];
+  const editBody = buildSoftwareLeadEditActivityBody(lead, updates);
+  if (editBody) activity.push({ type: "lead_edit", body: editBody });
+  if ("notes" in updates) {
+    const notesBody = buildSoftwareLeadNotesActivityBody(lead.notes, updates.notes);
+    if (notesBody) activity.push({ type: "note_edit", body: notesBody });
+  }
+  const appointmentBody = buildSoftwareLeadAppointmentActivityBody(lead, updates);
+  if (appointmentBody) activity.push({ type: "appointment", body: appointmentBody });
+
   if (Object.keys(updates).length) await lead.update(updates);
+  for (const entry of activity) {
+    await createSoftwareLeadUpdate({
+      softwareLeadId: id,
+      userId: authedUser.id,
+      type: entry.type,
+      body: entry.body,
+    });
+  }
   const fresh = await loadLead(authedUser, id);
   return NextResponse.json({ lead: serializeSoftwareLead(fresh) });
 }

@@ -1260,7 +1260,7 @@ export default function LeadsClient({
         </div>
       ) : null}
       {onSoftwareLeadsTab ? (
-        <SoftwareLeadsClient />
+        <SoftwareLeadsClient userRole={userRole} />
       ) : (
         <>
       {showLeadStats ? (

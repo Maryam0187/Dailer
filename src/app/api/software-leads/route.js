@@ -4,6 +4,10 @@ import db from "@/server/db";
 import { getAuthedUser } from "@/server/auth/getAuthedUser";
 import { canUseSoftwareLeads, softwareLeadListWhere } from "@/server/softwareLeads/access";
 import { serializeSoftwareLead, softwareLeadIncludes } from "@/server/softwareLeads/serialize";
+import {
+  createSoftwareLeadUpdate,
+  createdSoftwareLeadActivityBody,
+} from "@/server/softwareLeads/softwareLeadUpdates";
 import { dateRangeWhereOn } from "@/server/calls/aggregateMetrics";
 
 function trimField(value, max) {
@@ -121,6 +125,13 @@ export async function POST(req) {
     leadContactTag: appointment.at ? "appointment" : null,
     leadAppointmentAt: appointment.at,
     leadAppointmentNote: appointment.at ? appointment.note : null,
+  });
+
+  await createSoftwareLeadUpdate({
+    softwareLeadId: lead.id,
+    userId: authedUser.id,
+    type: "created",
+    body: createdSoftwareLeadActivityBody(lead.notes),
   });
 
   const fresh = await db.SoftwareLead.findByPk(lead.id, { include: softwareLeadIncludes });

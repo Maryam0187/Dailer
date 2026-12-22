@@ -30,7 +30,7 @@ export default async function SoftwareLeadPage({ params }) {
           Software lead
         </h1>
       </div>
-      <SoftwareLeadDetailClient leadId={leadId} />
+      <SoftwareLeadDetailClient leadId={leadId} userRole={authedUser.role} />
     </>
   );
 }

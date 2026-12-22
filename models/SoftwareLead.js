@@ -92,6 +92,12 @@ module.exports = (sequelize, DataTypes) => {
   SoftwareLead.associate = (models) => {
     SoftwareLead.belongsTo(models.User, { as: "assignedUser", foreignKey: "assignedUserId" });
     SoftwareLead.belongsTo(models.User, { as: "createdBy", foreignKey: "createdByUserId" });
+    if (models.SoftwareLeadUpdate) {
+      SoftwareLead.hasMany(models.SoftwareLeadUpdate, {
+        foreignKey: "softwareLeadId",
+        as: "updates",
+      });
+    }
   };
 
   return SoftwareLead;

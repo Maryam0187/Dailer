@@ -18,6 +18,7 @@ export function serializeSoftwareLead(row) {
     assignedUserId: row.assignedUserId ?? null,
     assignedUsername: row.assignedUser?.username ?? null,
     createdByUserId: row.createdByUserId,
+    createdByUsername: row.createdBy?.username ?? null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     campaign: "software",
@@ -27,4 +28,5 @@ export function serializeSoftwareLead(row) {
 
 export const softwareLeadIncludes = [
   { association: "assignedUser", attributes: ["id", "username"], required: false },
+  { association: "createdBy", attributes: ["id", "username"], required: false },
 ];

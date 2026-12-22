@@ -33,6 +33,7 @@ export function activityActionLabel(action, metadata) {
     return "Lead workflow updated";
   }
   if (action === "lead_comment") return "Lead comment";
+  if (action === "software_lead_appointment") return "Lead appointment updated";
   if (action === "lead_assigned") return "Lead assigned";
   if (action === "lead_processor_assigned") return "Processor assigned";
   if (action === "after_shift_access_granted") return "After-shift access granted";

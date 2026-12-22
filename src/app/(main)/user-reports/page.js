@@ -26,7 +26,16 @@ export default async function UserReportsPage() {
 
   const rows = await db.User.findAll({
     where,
-    attributes: ["id", "username", "displayName", "shiftKey", "isOutside", "role", "canUseDialer2"],
+    attributes: [
+      "id",
+      "username",
+      "displayName",
+      "shiftKey",
+      "isOutside",
+      "role",
+      "canUseDialer2",
+      "campaign",
+    ],
     order: [["username", "ASC"]],
   });
   const users = rows.map((row) => ({
@@ -37,6 +46,7 @@ export default async function UserReportsPage() {
     isOutside: Boolean(row.isOutside),
     role: row.role,
     canUseDialer2: Boolean(row.canUseDialer2),
+    campaign: row.campaign === "software" ? "software" : "tv",
   }));
 
   return (

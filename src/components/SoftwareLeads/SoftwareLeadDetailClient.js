@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import IconTooltipButton, { CloseIcon, EditIcon, ExpandIcon } from "@/components/Leads/IconTooltipButton";
+import EtTimeWithTooltip from "@/components/EtTimeWithTooltip";
 
 const inputClass =
   "w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
@@ -24,16 +25,96 @@ const emptyDetails = {
   notes: "",
 };
 
-export default function SoftwareLeadDetailClient({ leadId, variant = "page", onClose, onEdit, onSaved }) {
+function activityTitle(update) {
+  if (update.type === "comment") return "Comment";
+  if (update.type === "note_edit") return "Notes updated";
+  if (update.type === "lead_edit") return "Lead updated";
+  if (update.type === "appointment") return "Appointment updated";
+  if (update.type === "created") return "Lead created";
+  return "Update";
+}
+
+function ActivityBody({ update }) {
+  const body = update.body;
+  if (!body) return null;
+  if (update.type === "note_edit") {
+    const lines = String(body).split("\n");
+    return (
+      <div className="mt-2 space-y-0.5 font-mono text-[13px] leading-relaxed">
+        {lines.map((line, idx) => {
+          if (!line) return <div key={idx} className="h-2" />;
+          if (line.startsWith("− ")) {
+            return (
+              <p key={idx} className="rounded-md bg-red-50 px-2 py-0.5 text-red-800 dark:bg-red-950/40 dark:text-red-200">
+                {line}
+              </p>
+            );
+          }
+          if (line.startsWith("+ ")) {
+            return (
+              <p
+                key={idx}
+                className="rounded-md bg-emerald-50 px-2 py-0.5 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200"
+              >
+                {line}
+              </p>
+            );
+          }
+          return (
+            <p key={idx} className="px-2 text-zinc-500 dark:text-zinc-400">
+              {line}
+            </p>
+          );
+        })}
+      </div>
+    );
+  }
+  return (
+    <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">{body}</p>
+  );
+}
+
+export default function SoftwareLeadDetailClient({
+  leadId,
+  userRole = "agent",
+  variant = "page",
+  onClose,
+  onEdit,
+  onSaved,
+}) {
   const isSidebar = variant === "sidebar";
+  const isAdmin = userRole === "admin";
   const [lead, setLead] = useState(null);
   const [details, setDetails] = useState(emptyDetails);
   const [appointmentAt, setAppointmentAt] = useState("");
   const [appointmentNote, setAppointmentNote] = useState("");
+  const [updates, setUpdates] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingUpdates, setLoadingUpdates] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savingDetails, setSavingDetails] = useState(false);
+  const [comment, setComment] = useState("");
+  const [postingComment, setPostingComment] = useState(false);
   const [error, setError] = useState(null);
+
+  const loadUpdates = useCallback(async () => {
+    if (!leadId) return;
+    setLoadingUpdates(true);
+    try {
+      const res = await fetch(`/api/software-leads/${leadId}/updates`, {
+        credentials: "include",
+        cache: "no-store",
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || "Failed to load activity");
+      setUpdates(Array.isArray(json.updates) ? json.updates : []);
+    } catch (err) {
+      setError(err.message || "Failed to load activity");
+      setUpdates([]);
+    } finally {
+      setLoadingUpdates(false);
+    }
+  }, [leadId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -66,6 +147,10 @@ export default function SoftwareLeadDetailClient({ leadId, variant = "page", onC
     };
   }, [leadId]);
 
+  useEffect(() => {
+    void loadUpdates();
+  }, [loadUpdates, lead?.updatedAt]);
+
   function setDetail(key, value) {
     setDetails((prev) => ({ ...prev, [key]: value }));
   }
@@ -92,6 +177,7 @@ export default function SoftwareLeadDetailClient({ leadId, variant = "page", onC
         notes: json.lead?.notes || "",
       });
       onSaved?.(json.lead);
+      await loadUpdates();
     } catch (err) {
       setError(err.message || "Failed to save lead");
     } finally {
@@ -118,10 +204,36 @@ export default function SoftwareLeadDetailClient({ leadId, variant = "page", onC
       setLead(json.lead);
       onSaved?.(json.lead);
       window.dispatchEvent(new Event("appointments:changed"));
+      await loadUpdates();
     } catch (err) {
       setError(err.message || "Failed to save appointment");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function onPostComment(e) {
+    e.preventDefault();
+    const text = comment.trim();
+    if (!text) return;
+    setPostingComment(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/software-leads/${leadId}/updates`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ comment: text }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || "Failed to post comment");
+      setComment("");
+      if (Array.isArray(json.updates)) setUpdates(json.updates);
+      else await loadUpdates();
+    } catch (err) {
+      setError(err.message || "Failed to post comment");
+    } finally {
+      setPostingComment(false);
     }
   }
 
@@ -140,6 +252,24 @@ export default function SoftwareLeadDetailClient({ leadId, variant = "page", onC
     <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error || "Lead not found"}</p>
   ) : (
     <div className="space-y-4">
+      <div className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+        <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+          {isAdmin ? (
+            <p className="text-zinc-600 dark:text-zinc-400">
+              <span className="font-semibold text-zinc-700 dark:text-zinc-300">Agent:</span>{" "}
+              {lead.createdByUsername || "—"}
+            </p>
+          ) : null}
+          <p className="text-zinc-600 dark:text-zinc-400">
+            <span className="font-semibold text-zinc-700 dark:text-zinc-300">Created:</span>{" "}
+            <EtTimeWithTooltip value={lead.createdAt} />
+          </p>
+          <p className="text-zinc-600 dark:text-zinc-400">
+            <span className="font-semibold text-zinc-700 dark:text-zinc-300">Updated:</span>{" "}
+            <EtTimeWithTooltip value={lead.updatedAt} />
+          </p>
+        </div>
+      </div>
       <form
         onSubmit={onSaveDetails}
         className="grid gap-3 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950 sm:grid-cols-2"
@@ -254,6 +384,54 @@ export default function SoftwareLeadDetailClient({ leadId, variant = "page", onC
           {saving ? "Saving…" : "Save appointment"}
         </button>
       </form>
+      <section className="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+        <h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">Activity logs</h3>
+        <form onSubmit={onPostComment} className="mt-3 rounded-xl border border-zinc-200 bg-zinc-50/70 p-3 dark:border-zinc-700 dark:bg-zinc-900/40">
+          <label className={labelClass} htmlFor="detail-comment">
+            Add comment
+          </label>
+          <textarea
+            id="detail-comment"
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            rows={2}
+            placeholder="Add a comment…"
+            className={`${inputClass} min-h-[64px] resize-y`}
+          />
+          <div className="mt-2 flex justify-end">
+            <button
+              type="submit"
+              disabled={postingComment || !comment.trim()}
+              className="rounded-lg bg-indigo-950 px-3 py-1.5 text-xs font-semibold text-indigo-100 hover:bg-indigo-900 disabled:opacity-50"
+            >
+              {postingComment ? "Posting…" : "Post comment"}
+            </button>
+          </div>
+        </form>
+        {loadingUpdates ? (
+          <p className="mt-3 text-sm text-zinc-500">Loading activity…</p>
+        ) : updates.length === 0 ? (
+          <p className="mt-3 text-sm text-zinc-500">No activity yet.</p>
+        ) : (
+          <ol className="mt-3 space-y-3">
+            {updates.map((update) => (
+              <li
+                key={update.id}
+                className="rounded-xl border border-zinc-200/80 bg-zinc-50/80 px-3.5 py-3 dark:border-zinc-700 dark:bg-zinc-900/60"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{activityTitle(update)}</p>
+                  <EtTimeWithTooltip value={update.createdAt} short className="text-xs text-zinc-500 dark:text-zinc-400" />
+                </div>
+                <p className="mt-0.5 text-xs font-medium text-indigo-700 dark:text-indigo-300">
+                  {update.username || "Unknown user"}
+                </p>
+                <ActivityBody update={update} />
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
     </div>
   );
 

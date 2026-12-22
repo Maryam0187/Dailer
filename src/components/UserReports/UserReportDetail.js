@@ -6,6 +6,8 @@ import { COUNTRY_CANADA, COUNTRY_USA } from "@/lib/countries";
 import UserNameLabel from "@/components/UserNameLabel";
 import EtTimeWithTooltip from "@/components/EtTimeWithTooltip";
 import LeadDetailPanel from "@/components/Leads/LeadDetailPanel";
+import SoftwareLeadDetailClient from "@/components/SoftwareLeads/SoftwareLeadDetailClient";
+import { CAMPAIGN_SOFTWARE, normalizeCampaign } from "@/lib/campaigns";
 import { formatDuration } from "@/lib/formatDuration";
 import {
   ATTENDANCE_REPORT_TIMEZONE,
@@ -332,6 +334,38 @@ async function fetchUpdatedLeads({ userId, fromDate, toDate, signal }) {
   return json.leads || [];
 }
 
+async function fetchSoftwareLeads({ userId, fromDate, toDate, signal }) {
+  const qs = new URLSearchParams({
+    pageSize: String(LEADS_FETCH_SIZE),
+  });
+  if (fromDate && toDate) {
+    qs.set("fromDate", fromDate);
+    qs.set("toDate", toDate);
+  }
+  const res = await fetch(`/api/users/${userId}/software-leads?${qs.toString()}`, {
+    credentials: "include",
+    signal,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json?.error || "Failed to load software leads");
+  return json.leads || [];
+}
+
+async function fetchSoftwareLeadUpdates({ userId, fromDate, toDate, signal }) {
+  const qs = new URLSearchParams({
+    pageSize: String(TIMELINE_FETCH_SIZE),
+    fromDate,
+    toDate,
+  });
+  const res = await fetch(`/api/users/${userId}/software-lead-updates?${qs.toString()}`, {
+    credentials: "include",
+    signal,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json?.error || "Failed to load software lead activity");
+  return json.updates || [];
+}
+
 const RANGE_PRESET_OPTIONS = [
   { id: "today", label: "Today" },
   { id: "yesterday", label: "Yesterday" },
@@ -396,7 +430,7 @@ function timelineActivityKind(action) {
       className: "bg-zinc-200 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200",
     };
   }
-  if (a.startsWith("lead_")) {
+  if (a.startsWith("lead_") || a.startsWith("software_lead_")) {
     return {
       label: "Lead",
       className: "bg-amber-100 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200",
@@ -435,6 +469,7 @@ export default function UserReportDetail({
   initialDate,
 }) {
   const isAdmin = viewerRole === "admin";
+  const isSoftwareAgent = isAdmin && normalizeCampaign(user?.campaign) === CAMPAIGN_SOFTWARE;
   const { country: navbarCountry } = useCountry();
   const callsCountryTouched = useRef(false);
   const roleFilterOptions = isAdmin ? ROLE_FILTER_OPTIONS_ADMIN : ROLE_FILTER_OPTIONS_MANAGER;
@@ -493,6 +528,7 @@ export default function UserReportDetail({
   const [leadsLoading, setLeadsLoading] = useState(false);
   const [leadsPage, setLeadsPage] = useState(1);
   const [selectedLead, setSelectedLead] = useState(null);
+  const [selectedSoftwareLeadId, setSelectedSoftwareLeadId] = useState(null);
   const [loadingLeadId, setLoadingLeadId] = useState(null);
 
   // Attendance (per user, selected range)
@@ -562,6 +598,8 @@ export default function UserReportDetail({
     setAllTimelineEvents([]);
     setCalls([]);
     setAllLeads([]);
+    setSelectedLead(null);
+    setSelectedSoftwareLeadId(null);
     setAttendance(null);
     setAttendanceError(null);
     setExpandedAttendanceDate(null);
@@ -631,7 +669,21 @@ export default function UserReportDetail({
               })
             : Promise.resolve([]);
 
-        const [callRows, activityRows] = await Promise.all([callsPromise, activitiesPromise]);
+        const softwareUpdatesPromise =
+          isSoftwareAgent && fromDate && toDate
+            ? fetchSoftwareLeadUpdates({
+                userId: user.id,
+                fromDate,
+                toDate,
+                signal,
+              })
+            : Promise.resolve([]);
+
+        const [callRows, activityRows, softwareUpdateRows] = await Promise.all([
+          callsPromise,
+          activitiesPromise,
+          softwareUpdatesPromise,
+        ]);
 
         setExpandedActivityId(null);
         setActivityDetailCache({});
@@ -644,6 +696,24 @@ export default function UserReportDetail({
             id: `activity-${row.id}`,
             createdAt: row.createdAt,
             row,
+          })),
+          ...softwareUpdateRows.map((row) => ({
+            kind: "activity",
+            id: `software-update-${row.id}`,
+            createdAt: row.createdAt,
+            row: {
+              id: `software-update-${row.id}`,
+              action: row.action,
+              entityType: "software_lead",
+              entityId: row.softwareLeadId,
+              metadata: row.metadata || {
+                leadName: row.leadName,
+                summary: row.body,
+              },
+              createdAt: row.createdAt,
+              softwareUpdate: true,
+              body: row.body || null,
+            },
           })),
           ...callRows.map((row) => ({
             kind: "call",
@@ -671,7 +741,7 @@ export default function UserReportDetail({
         setTimelineLoading(false);
       }
     },
-    [user?.id, isAdmin, appliedFrom, appliedTo],
+    [user?.id, isAdmin, isSoftwareAgent, appliedFrom, appliedTo],
   );
 
   const loadCalls = useCallback(
@@ -759,21 +829,29 @@ export default function UserReportDetail({
       setLeadsLoading(true);
       setLeadsError(null);
       try {
-        const [createdRows, updatedRows] = await Promise.all([
-          fetchCreatedLeads({
-            userId: user.id,
-            fromDate,
-            toDate,
-            signal,
-          }),
-          fetchUpdatedLeads({
-            userId: user.id,
-            fromDate,
-            toDate,
-            signal,
-          }),
-        ]);
-        const merged = mergeLeadsById(createdRows, updatedRows);
+        const merged = isSoftwareAgent
+          ? await fetchSoftwareLeads({
+              userId: user.id,
+              fromDate,
+              toDate,
+              signal,
+            })
+          : mergeLeadsById(
+              ...(await Promise.all([
+                fetchCreatedLeads({
+                  userId: user.id,
+                  fromDate,
+                  toDate,
+                  signal,
+                }),
+                fetchUpdatedLeads({
+                  userId: user.id,
+                  fromDate,
+                  toDate,
+                  signal,
+                }),
+              ])),
+            );
         setAllLeads(merged);
         setOverviewLeadsTotal(merged.length);
         setOverviewLeadsByCountry(countLeadsByCountry(merged));
@@ -788,7 +866,7 @@ export default function UserReportDetail({
         setLeadsLoading(false);
       }
     },
-    [user?.id, appliedFrom, appliedTo],
+    [user?.id, isSoftwareAgent, appliedFrom, appliedTo],
   );
 
   const loadAttendance = useCallback(
@@ -842,20 +920,27 @@ export default function UserReportDetail({
           return json;
         });
 
-        const leadsPromise = Promise.all([
-          fetchCreatedLeads({
-            userId: user.id,
-            fromDate,
-            toDate,
-            signal,
-          }).catch(() => []),
-          fetchUpdatedLeads({
-            userId: user.id,
-            fromDate,
-            toDate,
-            signal,
-          }).catch(() => []),
-        ]).then(([createdRows, updatedRows]) => mergeLeadsById(createdRows, updatedRows));
+        const leadsPromise = isSoftwareAgent
+          ? fetchSoftwareLeads({
+              userId: user.id,
+              fromDate,
+              toDate,
+              signal,
+            }).catch(() => [])
+          : Promise.all([
+              fetchCreatedLeads({
+                userId: user.id,
+                fromDate,
+                toDate,
+                signal,
+              }).catch(() => []),
+              fetchUpdatedLeads({
+                userId: user.id,
+                fromDate,
+                toDate,
+                signal,
+              }).catch(() => []),
+            ]).then(([createdRows, updatedRows]) => mergeLeadsById(createdRows, updatedRows));
 
         const metricsPromise = isAdmin
           ? fetch(
@@ -887,7 +972,7 @@ export default function UserReportDetail({
         setOverviewLoading(false);
       }
     },
-    [user?.id, isAdmin, appliedFrom, appliedTo],
+    [user?.id, isAdmin, isSoftwareAgent, appliedFrom, appliedTo],
   );
 
   useEffect(() => {
@@ -1011,6 +1096,24 @@ export default function UserReportDetail({
     setActivityDetailError(null);
     if (activityDetailCache[activityId]) return;
 
+    const softwareEvent = allTimelineEvents.find(
+      (event) => event.kind === "activity" && event.row?.id === activityId && event.row?.softwareUpdate,
+    );
+    if (softwareEvent) {
+      setActivityDetailCache((prev) => ({
+        ...prev,
+        [activityId]: {
+          action: softwareEvent.row.action,
+          entityType: "software_lead",
+          entityId: softwareEvent.row.entityId,
+          metadata: softwareEvent.row.metadata,
+          createdAt: softwareEvent.row.createdAt,
+          body: softwareEvent.row.body,
+        },
+      }));
+      return;
+    }
+
     setActivityDetailLoadingId(activityId);
     try {
       const res = await fetch(`/api/users/${user.id}/activities/${activityId}`, {
@@ -1030,6 +1133,11 @@ export default function UserReportDetail({
   async function openLeadSidebar(leadId) {
     const id = Number(leadId);
     if (!Number.isInteger(id) || id < 1) return;
+    if (isSoftwareAgent) {
+      setSelectedSoftwareLeadId(id);
+      setSelectedLead(null);
+      return;
+    }
     setLoadingLeadId(id);
     setLeadsError(null);
     try {
@@ -1040,6 +1148,7 @@ export default function UserReportDetail({
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json?.error || "Failed to load sale");
       setSelectedLead(json.lead || null);
+      setSelectedSoftwareLeadId(null);
     } catch (err) {
       setLeadsError(err?.message || "Failed to load sale");
       setSelectedLead(null);
@@ -1493,7 +1602,12 @@ export default function UserReportDetail({
               value={`${formatDuration(metrics?.twilioDurationSeconds)} / ${formatDuration(metrics?.zoomDurationSeconds)}`}
             />
           ) : null}
-          {isAdmin ? (
+          {isSoftwareAgent ? (
+            <MetricStat
+              label="Software leads"
+              value={overviewLeadsTotal == null ? (overviewLoading ? "…" : "—") : overviewLeadsTotal}
+            />
+          ) : isAdmin ? (
             <MetricStat
               label="USA leads"
               value={
@@ -1510,7 +1624,7 @@ export default function UserReportDetail({
               value={overviewLeadsTotal == null ? (overviewLoading ? "…" : "—") : overviewLeadsTotal}
             />
           )}
-          {isAdmin ? (
+          {isAdmin && !isSoftwareAgent ? (
             <MetricStat
               label="Canada leads"
               value={
@@ -1525,8 +1639,9 @@ export default function UserReportDetail({
         </div>
         {isAdmin ? (
           <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
-            Canada calls are calls on a Canada lead. Calls with no lead count as USA. Lead counts
-            are leads this user created or edited in the range.
+            {isSoftwareAgent
+              ? "Lead counts are software leads this user created or edited in the range."
+              : "Canada calls are calls on a Canada lead. Calls with no lead count as USA. Lead counts are leads this user created or edited in the range."}
           </p>
         ) : null}
         {attendanceError ? (
@@ -2214,8 +2329,9 @@ export default function UserReportDetail({
             <div className="min-w-0">
               <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">Leads</h3>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                Leads this user created, and leads this user edited, in the selected range (Eastern
-                dates).
+                {isSoftwareAgent
+                  ? "Software leads this user created, and software leads this user edited, in the selected range (Eastern dates)."
+                  : "Leads this user created, and leads this user edited, in the selected range (Eastern dates)."}
               </p>
             </div>
             <PageNav
@@ -2245,7 +2361,9 @@ export default function UserReportDetail({
             <ReportLoader label="Loading leads…" />
           ) : allLeads.length === 0 ? (
             <p className="text-sm text-zinc-600 dark:text-zinc-300">
-              No leads created or updated by this user in this date range.
+              {isSoftwareAgent
+                ? "No software leads created or updated by this user in this date range."
+                : "No leads created or updated by this user in this date range."}
             </p>
           ) : (
             <div className="overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-700">
@@ -2253,9 +2371,9 @@ export default function UserReportDetail({
                 <thead>
                   <tr className="border-b border-zinc-200 bg-zinc-50 text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400">
                     <th className="px-2.5 py-2">Name</th>
-                    <th className="px-2.5 py-2">Country</th>
+                    <th className="px-2.5 py-2">{isSoftwareAgent ? "Company" : "Country"}</th>
                     <th className="px-2.5 py-2">Phone</th>
-                    <th className="px-2.5 py-2">Phase</th>
+                    <th className="px-2.5 py-2">{isSoftwareAgent ? "Status" : "Phase"}</th>
                     <th className="px-2.5 py-2">In range</th>
                     <th className="whitespace-nowrap px-2.5 py-2">Created</th>
                     <th className="whitespace-nowrap px-2.5 py-2">Updated</th>
@@ -2278,13 +2396,17 @@ export default function UserReportDetail({
                         </button>
                       </td>
                       <td className="whitespace-nowrap px-2.5 py-1.5 text-zinc-700 dark:text-zinc-200">
-                        {lead.country === "canada" ? "Canada" : "USA"}
+                        {isSoftwareAgent
+                          ? lead.company || "—"
+                          : lead.country === "canada"
+                            ? "Canada"
+                            : "USA"}
                       </td>
                       <td className="whitespace-nowrap px-2.5 py-1.5 tabular-nums text-zinc-700 dark:text-zinc-200">
                         {lead.phone || "—"}
                       </td>
                       <td className="whitespace-nowrap px-2.5 py-1.5 text-zinc-700 dark:text-zinc-200">
-                        {lead.leadPhase || "—"}
+                        {isSoftwareAgent ? lead.status || lead.leadPhase || "—" : lead.leadPhase || "—"}
                       </td>
                       <td className="px-2.5 py-1.5">
                         <span className="flex flex-wrap gap-1">
@@ -2343,6 +2465,15 @@ export default function UserReportDetail({
         </div>
       ) : null}
         </>
+      ) : null}
+
+      {selectedSoftwareLeadId ? (
+        <SoftwareLeadDetailClient
+          leadId={selectedSoftwareLeadId}
+          userRole={viewerRole}
+          variant="sidebar"
+          onClose={() => setSelectedSoftwareLeadId(null)}
+        />
       ) : null}
 
       {selectedLead ? (
