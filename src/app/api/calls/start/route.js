@@ -136,8 +136,7 @@ export async function POST(req) {
   let agentLeg = null;
   try {
     const client = ctx.client;
-    // Sales Bot uses the same softphone-first path as Quick Dial so AMD can run on
-    // <Dial><Number>. Conference + bot are added later only after a human is confirmed.
+    // Sales Bot uses the same softphone-first path as Quick Dial. AMD is skipped for now.
     const clientIdentity = getAgentClientIdentity(authedUser.id, authedUser.username);
     const bridgeVoiceUrl = buildBridgeVoiceUrl(fallbackBaseUrl, call.id);
     const callbackParams = getTwilioStatusCallbackParamsWithFallback({ fallbackBaseUrl });

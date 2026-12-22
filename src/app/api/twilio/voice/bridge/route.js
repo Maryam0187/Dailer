@@ -105,21 +105,8 @@ export async function POST(req) {
     );
   }
 
-  // Sales Bot: AMD on Dial <Number>. DetectMessageEnd waits through hold/tones, then
-  // human or machine_end_*. Attach speaks only on human (no timed presumeLive).
-  const amdAttr =
-    isSalesBot && baseUrl
-      ? [
-          ` machineDetection="DetectMessageEnd"`,
-          ` machineDetectionTimeout="30"`,
-          ` machineDetectionSpeechThreshold="2400"`,
-          ` machineDetectionSpeechEndThreshold="1200"`,
-          ` machineDetectionSilenceTimeout="5000"`,
-          ` amdStatusCallback="${escapeXmlAttr(`${baseUrl}/api/twilio/sales-bot/amd?callId=${callId}`)}"`,
-          ` amdStatusCallbackMethod="POST"`,
-        ].join("")
-      : "";
-  const numberAttrs = [numberStatusAttr, amdAttr].filter(Boolean).join("");
+  // AMD is skipped for now. Dial the customer the same way as the dialer.
+  const numberAttrs = numberStatusAttr;
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <Response>

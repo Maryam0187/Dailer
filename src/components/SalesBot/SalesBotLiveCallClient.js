@@ -98,16 +98,6 @@ export default function SalesBotLiveCallClient({ salesBotKey = "primary" }) {
 
       const json = await res.json().catch(() => ({}));
 
-      const answeredBy = String(json?.answeredBy || "").trim().toLowerCase();
-      const phase = String(json?.phase || "");
-      // Only hard-stop when the server says machine/fax is final (dead line or fax).
-      // machine_end_* on a live line may still attach (AMD false positive).
-      if (phase === "machine" || answeredBy === "fax") {
-        setBotStatus("");
-        setInfo(json?.error || "A machine answered. The bot was not added.");
-        return;
-      }
-
       if (json?.stop) {
         setBotStatus("");
         setInfo(json?.error || "Call ended.");
@@ -131,7 +121,7 @@ export default function SalesBotLiveCallClient({ salesBotKey = "primary" }) {
         }
         if (setCallMuted) setCallMuted(true);
         setBotStatus("live");
-        setInfo("Person confirmed — AI is speaking. You are muted; unmute to jump in.");
+        setInfo("Customer answered — AI is speaking. You are muted; unmute to jump in.");
         return;
       }
 
@@ -139,13 +129,9 @@ export default function SalesBotLiveCallClient({ salesBotKey = "primary" }) {
         const waitPhase = String(json?.phase || "");
         setBotStatus("waiting");
         if (waitPhase === "ringing") {
-          setInfo("Your softphone is connected. Customer is ringing. Bot is not on the call yet.");
-        } else if (waitPhase === "detecting") {
-          setInfo(
-            "Bot is silent until Twilio confirms a person. Hold/tones do not start the intro.",
-          );
+          setInfo("Customer is ringing. The bot joins when they answer.");
         } else if (waitPhase === "connecting") {
-          setInfo("Person confirmed. Moving the call and connecting the bot…");
+          setInfo("Customer answered. Connecting the bot…");
         } else {
           setInfo(json?.error || "Waiting for the customer to answer…");
         }
@@ -179,7 +165,7 @@ export default function SalesBotLiveCallClient({ salesBotKey = "primary" }) {
         throw new Error("Enter a valid phone number");
       }
 
-      // Same softphone path as Quick Dial. Softphone auto-accepts, then Dial + AMD.
+      // Same softphone path as Quick Dial. AMD is skipped for now.
       expectOutgoingIncomingLeg(45000);
       if (!registered || sdkInitializing) {
         const ok = await ensureRegistered();
@@ -232,7 +218,7 @@ export default function SalesBotLiveCallClient({ salesBotKey = "primary" }) {
         salesBotIntent: true,
       });
 
-      setInfo("Softphone connecting. Customer will be dialed. Bot joins only after a person is confirmed.");
+      setInfo("Calling. The bot joins when the customer answers.");
 
       const generation = ++attachGenRef.current;
       void attachSalesBotWhenCustomerAnswers(callId, generation).catch((err) => {
@@ -283,7 +269,7 @@ export default function SalesBotLiveCallClient({ salesBotKey = "primary" }) {
     <section className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-5 shadow-sm dark:border-emerald-900 dark:bg-emerald-950/20">
       <h2 className="text-lg font-semibold text-zinc-900 dark:text-zinc-50">Live call — Start AI Bot</h2>
       <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-        Same softphone flow as the dialer. Human detection runs on Dial. The bot joins a conference only after a person is confirmed.
+        Softphone connects, the customer is dialed, and the bot speaks when they answer. AMD is off for now.
       </p>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
