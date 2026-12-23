@@ -2,7 +2,7 @@ export function serializeSoftwareLead(row) {
   if (!row) return null;
   return {
     id: row.id,
-    phone: row.phone,
+    phone: row.phone || null,
     fullName: row.fullName,
     email: row.email || null,
     company: row.company || null,
@@ -10,6 +10,7 @@ export function serializeSoftwareLead(row) {
     state: row.state || null,
     zipCode: row.zipCode || null,
     notes: row.notes || null,
+    source: row.source || "call",
     status: row.status,
     leadPhase: row.leadPhase,
     leadContactTag: row.leadContactTag || null,

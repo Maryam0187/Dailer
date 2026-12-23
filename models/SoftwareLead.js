@@ -11,7 +11,7 @@ module.exports = (sequelize, DataTypes) => {
       },
       phone: {
         type: DataTypes.STRING(32),
-        allowNull: false,
+        allowNull: true,
       },
       fullName: {
         type: DataTypes.STRING(128),
@@ -40,6 +40,12 @@ module.exports = (sequelize, DataTypes) => {
       notes: {
         type: DataTypes.TEXT,
         allowNull: true,
+      },
+      /** How the lead was created. Existing rows stay Call. */
+      source: {
+        type: DataTypes.ENUM("email", "call"),
+        allowNull: false,
+        defaultValue: "call",
       },
       status: {
         type: DataTypes.ENUM("new", "contacted", "callback", "qualified", "closed", "dnc"),
@@ -83,6 +89,7 @@ module.exports = (sequelize, DataTypes) => {
         { fields: ["assignedUserId"] },
         { fields: ["createdByUserId"] },
         { fields: ["status"] },
+        { fields: ["source"] },
         { fields: ["leadAppointmentAt"] },
         { fields: ["createdAt"] },
       ],

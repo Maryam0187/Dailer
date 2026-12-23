@@ -6,6 +6,13 @@ import { REPORT_EASTERN_TODAY_NOTICE, getReportPresetRange } from "@/lib/attenda
 import IconTooltipButton, { EditIcon, ExpandIcon, ViewIcon } from "@/components/Leads/IconTooltipButton";
 import SoftwareLeadDetailClient from "@/components/SoftwareLeads/SoftwareLeadDetailClient";
 import EtTimeWithTooltip from "@/components/EtTimeWithTooltip";
+import {
+  SOFTWARE_LEAD_SOURCES,
+  normalizeSoftwareLeadSource,
+  softwareLeadEmailRequired,
+  softwareLeadPhoneRequired,
+  softwareLeadSourceLabel,
+} from "@/lib/softwareLeadSource";
 
 const inputClass =
   "w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
@@ -31,6 +38,7 @@ const emptyForm = {
   phone: "",
   company: "",
   email: "",
+  source: "call",
   notes: "",
   leadAppointmentAt: "",
   leadAppointmentNote: "",
@@ -50,6 +58,7 @@ function formFromLead(lead) {
     phone: lead.phone || "",
     company: lead.company || "",
     email: lead.email || "",
+    source: normalizeSoftwareLeadSource(lead.source),
     notes: lead.notes || "",
     leadAppointmentAt: toDatetimeLocal(lead.leadAppointmentAt),
     leadAppointmentNote: lead.leadAppointmentNote || "",
@@ -172,6 +181,7 @@ export default function SoftwareLeadsClient({ userRole = "agent" }) {
           phone: form.phone,
           company: form.company,
           email: form.email,
+          source: form.source,
           notes: form.notes,
           leadAppointmentAt: form.leadAppointmentAt || null,
           leadAppointmentNote: form.leadAppointmentNote,
@@ -232,6 +242,24 @@ export default function SoftwareLeadsClient({ userRole = "agent" }) {
           />
         </div>
         <div>
+          <label className={labelClass} htmlFor="sw-source">
+            Source
+          </label>
+          <select
+            id="sw-source"
+            className={inputClass}
+            value={form.source}
+            onChange={(e) => setField("source", e.target.value)}
+            required
+          >
+            {SOFTWARE_LEAD_SOURCES.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
           <label className={labelClass} htmlFor="sw-phone">
             Phone
           </label>
@@ -240,7 +268,7 @@ export default function SoftwareLeadsClient({ userRole = "agent" }) {
             className={inputClass}
             value={form.phone}
             onChange={(e) => setField("phone", e.target.value)}
-            required
+            required={softwareLeadPhoneRequired(form.source)}
           />
         </div>
         <div>
@@ -264,6 +292,7 @@ export default function SoftwareLeadsClient({ userRole = "agent" }) {
             className={inputClass}
             value={form.email}
             onChange={(e) => setField("email", e.target.value)}
+            required={softwareLeadEmailRequired(form.source)}
           />
         </div>
         <div>
@@ -404,6 +433,7 @@ export default function SoftwareLeadsClient({ userRole = "agent" }) {
           <thead className="bg-indigo-950 text-[11px] font-semibold uppercase tracking-wide text-indigo-100">
             <tr>
               <th className="px-3 py-2.5">Name</th>
+              <th className="px-3 py-2.5">Source</th>
               <th className="px-3 py-2.5">Phone</th>
               <th className="px-3 py-2.5">Company</th>
               <th className="px-3 py-2.5">Appointment</th>
@@ -416,14 +446,14 @@ export default function SoftwareLeadsClient({ userRole = "agent" }) {
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={isAdmin ? 8 : 7} className="px-3 py-8 text-center text-zinc-500">
+                <td colSpan={isAdmin ? 9 : 8} className="px-3 py-8 text-center text-zinc-500">
                   Loading software leads…
                 </td>
               </tr>
             ) : null}
             {!loading && leads.length === 0 ? (
               <tr>
-                <td colSpan={isAdmin ? 8 : 7} className="px-3 py-8 text-center text-zinc-500">
+                <td colSpan={isAdmin ? 9 : 8} className="px-3 py-8 text-center text-zinc-500">
                   No software leads yet.
                 </td>
               </tr>
@@ -448,7 +478,10 @@ export default function SoftwareLeadsClient({ userRole = "agent" }) {
                     {lead.fullName}
                   </button>
                 </td>
-                <td className="px-3 py-3 text-zinc-700 dark:text-zinc-300">{lead.phone}</td>
+                <td className="px-3 py-3 text-zinc-700 dark:text-zinc-300">
+                  {softwareLeadSourceLabel(lead.source)}
+                </td>
+                <td className="px-3 py-3 text-zinc-700 dark:text-zinc-300">{lead.phone || "—"}</td>
                 <td className="px-3 py-3 text-zinc-700 dark:text-zinc-300">{lead.company || "—"}</td>
                 <td className="px-3 py-3 text-zinc-700 dark:text-zinc-300">
                   {lead.leadAppointmentAt ? toDatetimeLocal(lead.leadAppointmentAt).replace("T", " ") : "—"}

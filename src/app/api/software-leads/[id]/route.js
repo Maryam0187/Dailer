@@ -9,6 +9,11 @@ import {
   buildSoftwareLeadNotesActivityBody,
   createSoftwareLeadUpdate,
 } from "@/server/softwareLeads/softwareLeadUpdates";
+import {
+  normalizeSoftwareLeadSource,
+  parseSoftwareLeadSource,
+  softwareLeadContactError,
+} from "@/lib/softwareLeadSource";
 
 function trimField(value, max) {
   if (value == null) return null;
@@ -61,14 +66,32 @@ export async function PATCH(req, { params }) {
     if (!fullName) return NextResponse.json({ error: "Name is required" }, { status: 400 });
     updates.fullName = fullName;
   }
-  if (body?.phone !== undefined) {
-    const phone = trimField(body.phone, 32);
-    if (!phone) return NextResponse.json({ error: "Phone is required" }, { status: 400 });
-    updates.phone = phone;
-  }
+  if (body?.phone !== undefined) updates.phone = trimField(body.phone, 32);
   if (body?.email !== undefined) updates.email = trimField(body.email, 255);
   if (body?.company !== undefined) updates.company = trimField(body.company, 255);
   if (body?.notes !== undefined) updates.notes = trimField(body.notes, 65535);
+  if (body?.source !== undefined) {
+    const source = parseSoftwareLeadSource(body.source);
+    if (!source) return NextResponse.json({ error: "Source must be Email or Call" }, { status: 400 });
+    updates.source = source;
+  }
+
+  const nextSource = updates.source !== undefined ? updates.source : normalizeSoftwareLeadSource(lead.source);
+  const nextPhone = updates.phone !== undefined ? updates.phone : lead.phone;
+  const nextEmail = updates.email !== undefined ? updates.email : lead.email;
+  if (
+    body?.source !== undefined ||
+    body?.phone !== undefined ||
+    body?.email !== undefined ||
+    body?.fullName !== undefined
+  ) {
+    const contactError = softwareLeadContactError({
+      source: nextSource,
+      phone: nextPhone,
+      email: nextEmail,
+    });
+    if (contactError) return NextResponse.json({ error: contactError }, { status: 400 });
+  }
   if (body?.leadAppointmentAt !== undefined) {
     const raw = body.leadAppointmentAt;
     if (raw == null || String(raw).trim() === "") {

@@ -9,6 +9,10 @@ import {
   createdSoftwareLeadActivityBody,
 } from "@/server/softwareLeads/softwareLeadUpdates";
 import { dateRangeWhereOn } from "@/server/calls/aggregateMetrics";
+import {
+  parseSoftwareLeadSource,
+  softwareLeadContactError,
+} from "@/lib/softwareLeadSource";
 
 function trimField(value, max) {
   if (value == null) return null;
@@ -103,8 +107,17 @@ export async function POST(req) {
   const body = await req.json().catch(() => null);
   const fullName = trimField(body?.fullName, 128);
   const phone = trimField(body?.phone, 32);
-  if (!fullName || !phone) {
-    return NextResponse.json({ error: "Name and phone are required" }, { status: 400 });
+  const email = trimField(body?.email, 255);
+  const source = parseSoftwareLeadSource(body?.source);
+  if (!fullName) {
+    return NextResponse.json({ error: "Name is required" }, { status: 400 });
+  }
+  if (!source) {
+    return NextResponse.json({ error: "Source must be Email or Call" }, { status: 400 });
+  }
+  const contactError = softwareLeadContactError({ source, phone, email });
+  if (contactError) {
+    return NextResponse.json({ error: contactError }, { status: 400 });
   }
   const appointment = parseAppointment(body);
   if (appointment.error) {
@@ -114,7 +127,8 @@ export async function POST(req) {
   const lead = await db.SoftwareLead.create({
     fullName,
     phone,
-    email: trimField(body?.email, 255),
+    email,
+    source,
     company: trimField(body?.company, 255),
     city: trimField(body?.city, 128),
     state: trimField(body?.state, 32),
@@ -131,7 +145,7 @@ export async function POST(req) {
     softwareLeadId: lead.id,
     userId: authedUser.id,
     type: "created",
-    body: createdSoftwareLeadActivityBody(lead.notes),
+    body: createdSoftwareLeadActivityBody(lead.notes, lead.source),
   });
 
   const fresh = await db.SoftwareLead.findByPk(lead.id, { include: softwareLeadIncludes });

@@ -1,15 +1,18 @@
 import db from "@/server/db";
 import { buildTextActivityDiff } from "@/server/leads/buildTextActivityDiff";
+import { softwareLeadSourceLabel } from "@/lib/softwareLeadSource";
 
 const EDIT_FIELD_LABELS = {
   fullName: "Name",
   phone: "Phone",
   company: "Company",
   email: "Email",
+  source: "Source",
 };
 
-function displayValue(value) {
+function displayValue(value, key) {
   if (value == null || value === "") return "(empty)";
+  if (key === "source") return softwareLeadSourceLabel(value);
   return String(value);
 }
 
@@ -63,9 +66,11 @@ export async function fetchSoftwareLeadUpdates(softwareLeadId) {
   return rows.map(serializeSoftwareLeadUpdate);
 }
 
-export function createdSoftwareLeadActivityBody(notes) {
+export function createdSoftwareLeadActivityBody(notes, source) {
   const trimmed = notes == null ? "" : String(notes).trim();
-  return trimmed ? `Initial notes: ${trimmed}` : "Lead created";
+  const sourceLabel = softwareLeadSourceLabel(source);
+  const created = sourceLabel && sourceLabel !== "—" ? `Lead created (${sourceLabel})` : "Lead created";
+  return trimmed ? `${created}\nInitial notes: ${trimmed}` : created;
 }
 
 export function buildSoftwareLeadEditActivityBody(lead, update) {
@@ -75,7 +80,7 @@ export function buildSoftwareLeadEditActivityBody(lead, update) {
     const previous = lead[key] ?? null;
     const next = update[key] ?? null;
     if (String(previous ?? "") === String(next ?? "")) continue;
-    lines.push(`${EDIT_FIELD_LABELS[key]}: ${displayValue(previous)} → ${displayValue(next)}`);
+    lines.push(`${EDIT_FIELD_LABELS[key]}: ${displayValue(previous, key)} → ${displayValue(next, key)}`);
   }
   return lines.length > 0 ? lines.join("\n") : null;
 }

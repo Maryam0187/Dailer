@@ -4,6 +4,13 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import IconTooltipButton, { CloseIcon, EditIcon, ExpandIcon } from "@/components/Leads/IconTooltipButton";
 import EtTimeWithTooltip from "@/components/EtTimeWithTooltip";
+import {
+  SOFTWARE_LEAD_SOURCES,
+  normalizeSoftwareLeadSource,
+  softwareLeadEmailRequired,
+  softwareLeadPhoneRequired,
+  softwareLeadSourceLabel,
+} from "@/lib/softwareLeadSource";
 
 const inputClass =
   "w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100";
@@ -22,6 +29,7 @@ const emptyDetails = {
   phone: "",
   company: "",
   email: "",
+  source: "call",
   notes: "",
 };
 
@@ -132,6 +140,7 @@ export default function SoftwareLeadDetailClient({
           phone: json.lead?.phone || "",
           company: json.lead?.company || "",
           email: json.lead?.email || "",
+          source: normalizeSoftwareLeadSource(json.lead?.source),
           notes: json.lead?.notes || "",
         });
         setAppointmentAt(toDatetimeLocal(json.lead?.leadAppointmentAt));
@@ -174,6 +183,7 @@ export default function SoftwareLeadDetailClient({
         phone: json.lead?.phone || "",
         company: json.lead?.company || "",
         email: json.lead?.email || "",
+        source: normalizeSoftwareLeadSource(json.lead?.source),
         notes: json.lead?.notes || "",
       });
       onSaved?.(json.lead);
@@ -261,6 +271,10 @@ export default function SoftwareLeadDetailClient({
             </p>
           ) : null}
           <p className="text-zinc-600 dark:text-zinc-400">
+            <span className="font-semibold text-zinc-700 dark:text-zinc-300">Source:</span>{" "}
+            {softwareLeadSourceLabel(lead.source)}
+          </p>
+          <p className="text-zinc-600 dark:text-zinc-400">
             <span className="font-semibold text-zinc-700 dark:text-zinc-300">Created:</span>{" "}
             <EtTimeWithTooltip value={lead.createdAt} />
           </p>
@@ -290,6 +304,24 @@ export default function SoftwareLeadDetailClient({
           />
         </div>
         <div>
+          <label className={labelClass} htmlFor="detail-source">
+            Source
+          </label>
+          <select
+            id="detail-source"
+            className={inputClass}
+            value={details.source}
+            onChange={(e) => setDetail("source", e.target.value)}
+            required
+          >
+            {SOFTWARE_LEAD_SOURCES.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
           <label className={labelClass} htmlFor="detail-phone">
             Phone
           </label>
@@ -298,7 +330,7 @@ export default function SoftwareLeadDetailClient({
             className={inputClass}
             value={details.phone}
             onChange={(e) => setDetail("phone", e.target.value)}
-            required
+            required={softwareLeadPhoneRequired(details.source)}
           />
         </div>
         <div>
@@ -322,6 +354,7 @@ export default function SoftwareLeadDetailClient({
             className={inputClass}
             value={details.email}
             onChange={(e) => setDetail("email", e.target.value)}
+            required={softwareLeadEmailRequired(details.source)}
           />
         </div>
         <div className="sm:col-span-2">
@@ -462,6 +495,13 @@ export default function SoftwareLeadDetailClient({
               </h2>
               {lead?.phone ? (
                 <p className="mt-1 font-mono text-sm text-zinc-600 dark:text-zinc-400">{lead.phone}</p>
+              ) : lead?.email ? (
+                <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">{lead.email}</p>
+              ) : null}
+              {lead?.source ? (
+                <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+                  Source: {softwareLeadSourceLabel(lead.source)}
+                </p>
               ) : null}
               {lead?.company ? (
                 <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">{lead.company}</p>
